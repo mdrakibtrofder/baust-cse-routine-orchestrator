@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Patch, Delete, Param, Body } from '@nestjs/common';
 import { SemestersService } from './semesters.service';
 import { CreateSemesterDto } from '../../dtos/semester/create-semester.dto';
+import { CopySemesterDataDto } from '../../dtos/semester/copy-semester-data.dto';
 
 @Controller('semesters')
 export class SemestersController {
@@ -24,6 +25,13 @@ export class SemestersController {
   @Post()
   create(@Body() dto: CreateSemesterDto) {
     return this.semestersService.create(dto);
+  }
+
+  /** Copy semester-scoped data (assignments, lab sections, routine slots, CT
+   *  mappings) from another semester into this existing one. */
+  @Post(':id/copy-from')
+  copyFrom(@Param('id') id: string, @Body() dto: CopySemesterDataDto) {
+    return this.semestersService.copyFrom(id, dto.source_semester_id, dto.options);
   }
 
   @Patch(':id')
