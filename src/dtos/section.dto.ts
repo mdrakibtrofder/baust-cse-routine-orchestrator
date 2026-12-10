@@ -1,6 +1,11 @@
 import { IsInt, IsEnum, IsString, Min, IsOptional, IsUUID } from 'class-validator';
 
 export class CreateSectionDto {
+  /** Semester this record belongs to. Defaults to the active semester. */
+  @IsOptional()
+  @IsUUID()
+  semester_id?: string;
+
   @IsInt()
   @Min(1)
   level: number;

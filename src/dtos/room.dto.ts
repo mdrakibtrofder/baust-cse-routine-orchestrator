@@ -1,6 +1,11 @@
 import { IsString, IsInt, Min, IsOptional, IsUUID, IsIn } from 'class-validator';
 
 export class CreateRoomDto {
+  /** Semester this record belongs to. Defaults to the active semester. */
+  @IsOptional()
+  @IsUUID()
+  semester_id?: string;
+
   @IsString()
   name: string;
 

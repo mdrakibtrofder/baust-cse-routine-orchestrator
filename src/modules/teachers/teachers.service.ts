@@ -1,11 +1,12 @@
 import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
+import { Repository, DataSource, In } from 'typeorm';
 import { Teacher } from '../../entities/teacher.entity';
 import { CourseSectionTeacher } from '../../entities/course-section-teacher.entity';
 import { TeacherUnavailability } from '../../entities/teacher-unavailability.entity';
 import { CreateTeacherDto } from '../../dtos/teacher.dto';
 import { UpdateTeacherDto } from '../../dtos/update-teacher.dto';
+import { resolveSemesterId } from '../../common/semester-scope';
 
 @Injectable()
 export class TeachersService {
@@ -19,12 +20,14 @@ export class TeachersService {
     private readonly dataSource: DataSource,
   ) {}
 
-  async findAll(search?: string) {
-    const query = this.teacherRepository.createQueryBuilder('teacher');
+  async findAll(search?: string, semesterId?: string) {
+    const semester_id = await resolveSemesterId(this.dataSource, semesterId);
+    const query = this.teacherRepository
+      .createQueryBuilder('teacher')
+      .where('teacher.semester_id = :semester_id', { semester_id });
 
     if (search) {
-      query.where('teacher.name ILIKE :search', { search: `%${search}%` })
-        .orWhere('teacher.short_name ILIKE :search', { search: `%${search}%` });
+      query.andWhere('(teacher.name ILIKE :search OR teacher.short_name ILIKE :search)', { search: `%${search}%` });
     }
 
     return query.orderBy('teacher.short_name', 'ASC').getMany();
@@ -38,8 +41,9 @@ export class TeachersService {
     return teacher;
   }
 
-  async findByShortName(shortName: string): Promise<Teacher> {
-    const teacher = await this.teacherRepository.findOne({ where: { short_name: shortName } });
+  async findByShortName(shortName: string, semesterId?: string): Promise<Teacher> {
+    const semester_id = await resolveSemesterId(this.dataSource, semesterId);
+    const teacher = await this.teacherRepository.findOne({ where: { short_name: shortName, semester_id } });
     if (!teacher) {
       throw new NotFoundException(`Teacher with short name ${shortName} not found`);
     }
@@ -47,16 +51,18 @@ export class TeachersService {
   }
 
   async create(dto: CreateTeacherDto): Promise<Teacher> {
+    const semester_id = await resolveSemesterId(this.dataSource, dto.semester_id);
     const existing = await this.teacherRepository.findOne({
-      where: { short_name: dto.short_name },
+      where: { short_name: dto.short_name, semester_id },
     });
 
     if (existing) {
-      throw new ConflictException(`Teacher with short_name "${dto.short_name}" already exists`);
+      throw new ConflictException(`Teacher with short_name "${dto.short_name}" already exists in this semester`);
     }
 
     const teacher = this.teacherRepository.create({
       ...dto,
+      semester_id,
       assigned_credit_hours: dto.assigned_credit_hours || 0,
       status: dto.status || '',
     });
@@ -69,14 +75,15 @@ export class TeachersService {
 
     if (dto.short_name && dto.short_name !== teacher.short_name) {
       const existing = await this.teacherRepository.findOne({
-        where: { short_name: dto.short_name },
+        where: { short_name: dto.short_name, semester_id: teacher.semester_id },
       });
       if (existing) {
-        throw new ConflictException(`Teacher with short_name "${dto.short_name}" already exists`);
+        throw new ConflictException(`Teacher with short_name "${dto.short_name}" already exists in this semester`);
       }
     }
 
-    const res = await this.teacherRepository.update(id, dto);
+    const { semester_id: _ignored, ...changes } = dto as UpdateTeacherDto & { semester_id?: string };
+    const res = await this.teacherRepository.update(id, changes);
     if (res.affected === 0) throw new NotFoundException(`Teacher with ID ${id} not found`);
     return this.findById(id);
   }
@@ -115,7 +122,8 @@ export class TeachersService {
     });
   }
 
-  async bulkImport(teachers: CreateTeacherDto[]): Promise<Teacher[]> {
+  async bulkImport(teachers: CreateTeacherDto[], semesterId?: string): Promise<Teacher[]> {
+    const semester_id = await resolveSemesterId(this.dataSource, semesterId ?? teachers[0]?.semester_id);
     const shortNames = new Set(teachers.map(t => t.short_name));
     
     if (shortNames.size !== teachers.length) {
@@ -123,7 +131,7 @@ export class TeachersService {
     }
 
     const existing = await this.teacherRepository.find({
-      where: { short_name: Array.from(shortNames) as any },
+      where: { short_name: In(Array.from(shortNames)), semester_id },
     });
 
     if (existing.length > 0) {
@@ -136,6 +144,7 @@ export class TeachersService {
       const entities = teachers.map(dto =>
         manager.create(Teacher, {
           ...dto,
+          semester_id,
           assigned_credit_hours: dto.assigned_credit_hours || 0,
           status: dto.status || '',
         })
@@ -158,6 +167,9 @@ export class TeachersService {
 
     if (fromTeacherId === toTeacherId) {
       throw new BadRequestException('Cannot move assignments to the same teacher');
+    }
+    if (fromTeacher.semester_id !== toTeacher.semester_id) {
+      throw new BadRequestException('Both teachers must belong to the same semester');
     }
 
     // Find all assignments for fromTeacher

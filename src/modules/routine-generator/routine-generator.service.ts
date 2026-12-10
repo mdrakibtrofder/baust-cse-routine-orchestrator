@@ -275,8 +275,9 @@ export class RoutineGeneratorService {
       const periods = await this.periodRepository.find({
         order: { start: 'ASC' }
       });
-      const rooms = await this.roomRepository.find();
-      const allSections = await this.sectionRepository.find();
+      // Rooms and sections are per semester — only this semester's are eligible.
+      const rooms = await this.roomRepository.find({ where: { semester_id: semesterId } });
+      const allSections = await this.sectionRepository.find({ where: { semester_id: semesterId } });
       const departments = await this.departmentRepository.find();
       const teacherUnavail = await this.teacherUnavailabilityRepository.find();
       const roomUnavail = await this.roomUnavailabilityRepository.find();

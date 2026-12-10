@@ -7,11 +7,11 @@ export class RoomUnavailabilityController {
   constructor(private readonly service: RoomUnavailabilityService) {}
 
   @Get()
-  async findAll(@Query('room_id') roomId?: string) {
+  async findAll(@Query('room_id') roomId?: string, @Query('semester_id') semesterId?: string) {
     if (roomId) {
       return this.service.findByRoom(roomId);
     }
-    return this.service.findAll();
+    return this.service.findAll(semesterId);
   }
 
   @Post()

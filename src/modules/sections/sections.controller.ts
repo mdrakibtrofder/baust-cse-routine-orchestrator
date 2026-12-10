@@ -8,8 +8,18 @@ export class SectionsController {
   constructor(private readonly sectionsService: SectionsService) {}
 
   @Get()
-  findAll(@Query('level') level?: number, @Query('term') term?: 'I' | 'II') {
-    return this.sectionsService.findAll(level ? Number(level) : undefined, term);
+  findAll(
+    @Query('level') level?: number,
+    @Query('term') term?: 'I' | 'II',
+    @Query('semester_id') semesterId?: string,
+  ) {
+    return this.sectionsService.findAll(level ? Number(level) : undefined, term, semesterId);
+  }
+
+  /** Class slots and teacher assignments (all semesters) that reference this section. */
+  @Get(':id/references')
+  findReferences(@Param('id') id: string) {
+    return this.sectionsService.findReferences(id);
   }
 
   @Get(':id')

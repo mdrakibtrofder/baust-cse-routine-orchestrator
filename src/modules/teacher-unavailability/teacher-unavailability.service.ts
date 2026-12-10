@@ -11,7 +11,14 @@ export class TeacherUnavailabilityService {
     private readonly repository: Repository<TeacherUnavailability>,
   ) {}
 
-  async findAll() {
+  /** Rules for the teachers/rooms of one semester (all semesters when omitted). */
+  async findAll(semesterId?: string) {
+    if (semesterId) {
+      return this.repository.find({
+        where: { teacher: { semester_id: semesterId } },
+        relations: ['teacher'],
+      });
+    }
     return this.repository.find({ relations: ['teacher'] });
   }
 

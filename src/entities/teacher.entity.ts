@@ -1,10 +1,14 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
 
 @Entity('teachers')
-@Index(['short_name'], { unique: true })
+@Index(['semester_id', 'short_name'], { unique: true })
 export class Teacher {
   @PrimaryGeneratedColumn('uuid')
   id: string;
+
+  /** Owning semester — teachers, rooms and sections are per semester. */
+  @Column({ type: 'uuid' })
+  semester_id: string;
 
   @Column({ type: 'varchar', length: 50 })
   short_name: string;

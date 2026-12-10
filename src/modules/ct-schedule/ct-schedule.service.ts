@@ -331,7 +331,7 @@ export class CTScheduleService {
     const [dayMappings, roomMappings, allRooms] = await Promise.all([
       this.getDayMappings(semesterId),
       this.getRoomMappings(semesterId),
-      this.roomRepository.find(),
+      this.roomRepository.find({ where: { semester_id: semesterId } }),
     ]);
     const dayMappingByBucket = new Map<string, CTLevelTermDayMapping>();
     for (const m of dayMappings) dayMappingByBucket.set(this.bucketKey(m), m);

@@ -2,9 +2,24 @@ import { IsUUID, IsBoolean, IsOptional, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 /** Which semester-scoped data to bring across from the source semester.
- *  Master data (teachers, rooms, courses, sections, periods, days) is shared by
- *  every semester and is never copied. */
+ *  Courses, periods, days and departments are shared by every semester and are
+ *  never copied. */
 export class CopySemesterOptionsDto {
+  /** Teachers (with their unavailability rules). */
+  @IsBoolean()
+  @IsOptional()
+  teachers?: boolean;
+
+  /** Sections. */
+  @IsBoolean()
+  @IsOptional()
+  sections?: boolean;
+
+  /** Rooms and labs (with their unavailability rules). */
+  @IsBoolean()
+  @IsOptional()
+  rooms?: boolean;
+
   /** Course → section → teacher assignments, incl. combined sections. */
   @IsBoolean()
   @IsOptional()

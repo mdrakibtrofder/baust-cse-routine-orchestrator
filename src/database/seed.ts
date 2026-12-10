@@ -101,17 +101,18 @@ async function seed() {
     const teachers = await teacherRepo.save(
       seedData.teachers.map(t => ({
         ...t,
+        semester_id: activeSemester.id,
         assigned_credit_hours: Number(t.assigned_credit_hours ?? t.assigned_credit ?? 0),
       })),
     );
     console.log(`✅ ${teachers.length} teachers migrated`);
 
     // Migrate rooms
-    const rooms = await roomRepo.save(seedData.rooms);
+    const rooms = await roomRepo.save(seedData.rooms.map((r: any) => ({ ...r, semester_id: activeSemester.id })));
     console.log(`✅ ${rooms.length} rooms migrated`);
 
     // Migrate sections
-    const sections = await sectionRepo.save(seedData.sections);
+    const sections = await sectionRepo.save(seedData.sections.map((sec: any) => ({ ...sec, semester_id: activeSemester.id })));
     console.log(`✅ ${sections.length} sections migrated`);
 
     // Migrate courses

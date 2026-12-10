@@ -7,11 +7,11 @@ export class TeacherUnavailabilityController {
   constructor(private readonly service: TeacherUnavailabilityService) {}
 
   @Get()
-  async findAll(@Query('teacher_id') teacherId?: string) {
+  async findAll(@Query('teacher_id') teacherId?: string, @Query('semester_id') semesterId?: string) {
     if (teacherId) {
       return this.service.findByTeacher(teacherId);
     }
-    return this.service.findAll();
+    return this.service.findAll(semesterId);
   }
 
   @Post()

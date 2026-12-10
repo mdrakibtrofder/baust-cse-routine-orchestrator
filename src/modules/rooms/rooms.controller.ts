@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Param, Body } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Param, Body, Query } from '@nestjs/common';
 import { RoomsService } from './rooms.service';
 import { CreateRoomDto } from '../../dtos/room.dto';
 import { UpdateRoomDto } from '../../dtos/update-dtos/update-room.dto';
@@ -8,8 +8,8 @@ export class RoomsController {
   constructor(private readonly roomsService: RoomsService) {}
 
   @Get()
-  findAll() {
-    return this.roomsService.findAll();
+  findAll(@Query('semester_id') semesterId?: string) {
+    return this.roomsService.findAll(semesterId);
   }
 
   @Get(':id')

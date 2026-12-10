@@ -1,6 +1,11 @@
-import { IsString, IsOptional, IsNumber, Min, Max, Matches, IsEmail, MaxLength, ValidateIf } from 'class-validator';
+import { IsString, IsOptional, IsNumber, Min, Max, Matches, IsEmail, MaxLength, ValidateIf, IsUUID } from 'class-validator';
 
 export class CreateTeacherDto {
+  /** Semester this record belongs to. Defaults to the active semester. */
+  @IsOptional()
+  @IsUUID()
+  semester_id?: string;
+
   @IsString()
   @Matches(/^[a-zA-Z0-9.]+$/, { message: 'Short name must be alphanumeric or contain dots' })
   short_name: string;

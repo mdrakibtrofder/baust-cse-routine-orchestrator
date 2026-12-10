@@ -2,10 +2,14 @@ import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateCol
 import { Department } from './department.entity';
 
 @Entity('sections')
-@Index(['level', 'term', 'name', 'department_id'], { unique: true })
+@Index(['semester_id', 'level', 'term', 'name', 'department_id'], { unique: true })
 export class Section {
   @PrimaryGeneratedColumn('uuid')
   id: string;
+
+  /** Owning semester — teachers, rooms and sections are per semester. */
+  @Column({ type: 'uuid' })
+  semester_id: string;
 
   @Column({ type: 'integer' })
   level: number;

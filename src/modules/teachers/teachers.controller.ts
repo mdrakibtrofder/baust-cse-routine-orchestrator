@@ -8,8 +8,8 @@ export class TeachersController {
   constructor(private readonly teachersService: TeachersService) {}
 
   @Get()
-  async findAll(@Query('search') search?: string) {
-    return this.teachersService.findAll(search);
+  async findAll(@Query('search') search?: string, @Query('semester_id') semesterId?: string) {
+    return this.teachersService.findAll(search, semesterId);
   }
 
   @Get(':id')
@@ -18,8 +18,8 @@ export class TeachersController {
   }
 
   @Get('short-name/:shortName')
-  async findByShortName(@Param('shortName') shortName: string) {
-    return this.teachersService.findByShortName(shortName);
+  async findByShortName(@Param('shortName') shortName: string, @Query('semester_id') semesterId?: string) {
+    return this.teachersService.findByShortName(shortName, semesterId);
   }
 
   @Post()
@@ -28,11 +28,11 @@ export class TeachersController {
   }
 
   @Post('bulk-import')
-  async bulkImport(@Body() dto: { teachers: CreateTeacherDto[] }) {
+  async bulkImport(@Body() dto: { teachers: CreateTeacherDto[]; semester_id?: string }) {
     if (!Array.isArray(dto.teachers) || dto.teachers.length === 0) {
       throw new BadRequestException('Invalid import data');
     }
-    return this.teachersService.bulkImport(dto.teachers);
+    return this.teachersService.bulkImport(dto.teachers, dto.semester_id);
   }
 
   @Patch(':id')
