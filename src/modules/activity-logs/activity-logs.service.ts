@@ -3,7 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { DataSource, EntityTarget, In, SelectQueryBuilder } from 'typeorm';
 import { ListActivityLogsDto, PurgeActivityLogsDto } from '../../dtos/activity-log.dto';
 import { ActivityLog } from '../../entities/activity-log.entity';
-import { RoutineVersion } from '../../entities/routine-version.entity';
+import { GenerationRun, RoutineVersion } from '../../entities/routine-version.entity';
 import { Semester } from '../../entities/semester.entity';
 import { Described, TRACKED } from './activity-describe';
 import { DiffEntry, diffRows } from './activity-diff';
@@ -100,8 +100,9 @@ export class ActivityLogsService {
     }
   }
 
-  /** One line for a whole routine generation, which also starts a new version. */
-  async recordGeneration(semesterId: string, actor: string, summary: string): Promise<void> {
+  /** One line for a whole routine generation, which also starts a new version.
+   *  Returns that version's number, or null when it could not be written. */
+  async recordGeneration(semesterId: string, actor: string, summary: string): Promise<number | null> {
     try {
       const [{ current }] = await this.dataSource.query(
         `INSERT INTO "routine_versions" ("semester_id", "current") VALUES ($1, 1)
@@ -113,9 +114,32 @@ export class ActivityLogsService {
         [{ semester_id: semesterId, entity: 'Routine', action: 'GENERATE', title: `Routine version ${current}`, summary }],
         actor,
       );
+      return current;
     } catch (err) {
       this.logger.error(`Could not write routine version: ${err}`);
+      return null;
     }
+  }
+
+  /** Replaces the semester's stored generation log with this run's. */
+  async saveLastRun(semesterId: string, run: GenerationRun): Promise<void> {
+    try {
+      await this.dataSource.query(
+        `INSERT INTO "routine_versions" ("semester_id", "current", "last_run") VALUES ($1, 0, $2::jsonb)
+         ON CONFLICT ("semester_id") DO UPDATE SET "last_run" = EXCLUDED."last_run"`,
+        [semesterId, JSON.stringify(run)],
+      );
+    } catch (err) {
+      this.logger.error(`Could not save generation log: ${err}`);
+    }
+  }
+
+  async lastRun(semesterId: string): Promise<GenerationRun | null> {
+    const row = await this.dataSource.manager.findOne(RoutineVersion, {
+      where: { semester_id: semesterId },
+      select: { semester_id: true, last_run: true },
+    });
+    return row?.last_run ?? null;
   }
 
   private contextOf(r: Described): Partial<ActivityLog> {

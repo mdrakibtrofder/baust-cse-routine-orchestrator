@@ -115,6 +115,8 @@ export class RoutineGeneratorService {
   private stopFlag = false;
   private pauseFlag = false;
   private conflictsEncountered: string[] = [];
+  /** Every line of the current run; `progress.logs` only keeps the newest 500. */
+  private fullLog: string[] = [];
 
   constructor(
     @InjectRepository(ClassSlot)
@@ -192,6 +194,7 @@ export class RoutineGeneratorService {
     this.stopFlag = false;
     this.pauseFlag = false;
     this.conflictsEncountered = [];
+    this.fullLog = [];
     this.progress = {
       status: GeneratorStatus.IDLE,
       totalSlots: 0,
@@ -205,10 +208,35 @@ export class RoutineGeneratorService {
   private addLog(message: string) {
     const timestamp = new Date().toLocaleTimeString();
     this.progress.logs.push(`[${timestamp}] ${message}`);
+    this.fullLog.push(`[${timestamp}] ${message}`);
     if (this.progress.logs.length > 500) {
       this.progress.logs.shift();
     }
     this.logger.log(message);
+  }
+
+  private saveRun(
+    semesterId: string,
+    actor: string,
+    status: 'COMPLETED' | 'STOPPED' | 'FAILED',
+    version: number | null = null,
+    resolved = 0,
+  ) {
+    const p = this.progress;
+    return this.activityLogs.saveLastRun(semesterId, {
+      status,
+      version,
+      actor,
+      started_at: p.startTime.toISOString(),
+      finished_at: new Date().toISOString(),
+      total: p.totalSlots,
+      placed: p.generatedSlots,
+      failed: p.failedSlots,
+      resolved,
+      locked_kept: p.lockedSlotsPreserved,
+      problems: this.conflictsEncountered,
+      logs: this.fullLog,
+    });
   }
 
   private async waitWhilePaused() {
@@ -497,21 +525,24 @@ export class RoutineGeneratorService {
         this.addLog('Rollback: Restoring previous slots due to user stop.');
         await this.classSlotRepository.delete({ semester_id: semesterId });
         await this.classSlotRepository.save(backupSlots);
+        await this.saveRun(semesterId, actor, 'STOPPED');
         this.progress.status = GeneratorStatus.STOPPED;
       } else {
+        const successRate = total > 0 ? (this.progress.generatedSlots / total) * 100 : 0;
+        this.addLog(`Routine generation completed. Success rate: ${successRate.toFixed(2)}%`);
         // One version line for the whole run, written before the status flips so
-        // that the log is complete once the UI sees COMPLETED.
-        await this.activityLogs.recordGeneration(
+        // that the logs are complete once the UI sees COMPLETED.
+        const version = await this.activityLogs.recordGeneration(
           semesterId,
           actor,
           `${this.progress.generatedSlots} of ${total} classes placed, ${this.progress.failedSlots} failed, ` +
             `${resolvedCount} resolved by conflict resolution, ${lockedSlots.length} locked kept, ` +
             `${backupSlots.length - lockedSlots.length} previous classes replaced`,
         );
+        await this.saveRun(semesterId, actor, 'COMPLETED', version, resolvedCount);
         this.progress.status = GeneratorStatus.COMPLETED;
         this.progress.endTime = new Date();
 
-        const successRate = total > 0 ? (this.progress.generatedSlots / total) * 100 : 0;
         this.progress.report = {
           successRate,
           totalAttempted: total,
@@ -520,7 +551,6 @@ export class RoutineGeneratorService {
           resolved: resolvedCount,
           conflictsEncountered: this.conflictsEncountered,
         };
-        this.addLog(`Routine generation completed. Success rate: ${successRate.toFixed(2)}%`);
       }
 
     } catch (err) {
@@ -540,6 +570,7 @@ export class RoutineGeneratorService {
 
       this.progress.status = GeneratorStatus.FAILED;
       this.addLog(`Generation failed: ${err}`);
+      await this.saveRun(semesterId, actor, 'FAILED');
       throw err;
     }
   }

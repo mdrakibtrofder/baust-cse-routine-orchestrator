@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Req } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, Post, Body, Req } from '@nestjs/common';
 import { ActivityLogsService } from '../activity-logs/activity-logs.service';
 import { RoutineGeneratorService } from './routine-generator.service';
 
@@ -12,6 +12,12 @@ export class RoutineGeneratorController {
   @Get('status')
   getStatus() {
     return this.generatorService.getProgress();
+  }
+
+  /** Full log of the semester's latest generation; `run` is null before the first. */
+  @Get('last-run/:semesterId')
+  async lastRun(@Param('semesterId', ParseUUIDPipe) semesterId: string) {
+    return { run: await this.activityLogs.lastRun(semesterId) };
   }
 
   @Post('start')

@@ -50,7 +50,7 @@ describe('RoutineGeneratorService', () => {
         { provide: getRepositoryToken(TeacherUnavailability), useFactory: mockRepository },
         { provide: getRepositoryToken(RoomUnavailability), useFactory: mockRepository },
         { provide: getRepositoryToken(PriorityClass), useFactory: mockRepository },
-        { provide: ActivityLogsService, useValue: { recordGeneration: jest.fn() } },
+        { provide: ActivityLogsService, useValue: { recordGeneration: jest.fn(), saveLastRun: jest.fn() } },
       ],
     }).compile();
 
