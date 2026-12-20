@@ -24,6 +24,7 @@ import { CTScheduleModule } from './modules/ct-schedule/ct-schedule.module';
 import { LabSectionsModule } from './modules/lab-sections/lab-sections.module';
 import { AppSettingsModule } from './modules/app-settings/app-settings.module';
 import { PriorityClassesModule } from './modules/priority-classes/priority-classes.module';
+import { ActivityLogsModule } from './modules/activity-logs/activity-logs.module';
 
 @Module({
   imports: [
@@ -59,6 +60,7 @@ import { PriorityClassesModule } from './modules/priority-classes/priority-class
     LabSectionsModule,
     AppSettingsModule,
     PriorityClassesModule,
+    ActivityLogsModule,
   ],
   controllers: [],
   providers: [],

@@ -1,6 +1,6 @@
 import { Controller, Get, Post, Patch, Delete, Param, Body, Query, BadRequestException } from '@nestjs/common';
 import { ClassSlotsService } from './class-slots.service';
-import { CreateClassSlotDto } from '../../dtos/class-slot.dto';
+import { CreateClassSlotDto, MoveClassSlotDto } from '../../dtos/class-slot.dto';
 import { UpdateClassSlotDto } from '../../dtos/update-dtos/update-class-slot.dto';
 import { CheckConflictsDto } from '../../dtos/check-conflicts.dto';
 import { Conflict } from './interfaces/conflict.interface';
@@ -61,6 +61,11 @@ export class ClassSlotsController {
       throw new BadRequestException('slot_a_id and slot_b_id are required');
     }
     return this.classSlotsService.swapSlots(body.slot_a_id, body.slot_b_id, body.force ?? false);
+  }
+
+  @Post(':id/move')
+  async move(@Param('id') id: string, @Body() dto: MoveClassSlotDto) {
+    return this.classSlotsService.move(id, dto);
   }
 
   @Patch(':id')

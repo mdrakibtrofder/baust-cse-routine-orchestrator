@@ -1,5 +1,6 @@
-import { IsUUID, IsInt, IsString, IsArray, IsOptional, ValidateNested, IsNotEmpty, IsIn } from 'class-validator';
+import { IsUUID, IsInt, IsString, IsArray, IsOptional, ValidateNested, IsNotEmpty, IsIn, ArrayNotEmpty, ArrayUnique } from 'class-validator';
 import { Type } from 'class-transformer';
+import { OmitType } from '@nestjs/mapped-types';
 
 export class TimeSlotDto {
   @IsString()
@@ -55,4 +56,13 @@ export class CreatePriorityClassDto {
   @IsArray()
   @IsString({ each: true })
   days?: string[];
+}
+
+/** The same rule for several sections of one level-term. */
+export class CreatePriorityClassBatchDto extends OmitType(CreatePriorityClassDto, ['section_id'] as const) {
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsUUID(undefined, { each: true })
+  section_ids: string[];
 }

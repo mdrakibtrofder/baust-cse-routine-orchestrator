@@ -13,6 +13,7 @@ import { Department } from '../../entities/department.entity';
 import { TeacherUnavailability } from '../../entities/teacher-unavailability.entity';
 import { RoomUnavailability } from '../../entities/room-unavailability.entity';
 import { PriorityClass } from '../../entities/priority-class.entity';
+import { ActivityLogsService, DEFAULT_ACTOR } from '../activity-logs/activity-logs.service';
 
 /** Short name of the home/owning department (BAUST CSE) — mirrors the frontend
  *  constant in src/lib/constants.ts. Rooms without a department belong to it. */
@@ -140,13 +141,14 @@ export class RoutineGeneratorService {
     private readonly roomUnavailabilityRepository: Repository<RoomUnavailability>,
     @InjectRepository(PriorityClass)
     private readonly priorityClassRepository: Repository<PriorityClass>,
+    private readonly activityLogs: ActivityLogsService,
   ) {}
 
   getProgress(): GeneratorProgress {
     return this.progress;
   }
 
-  async start(semesterId: string, resolveConflicts = true) {
+  async start(semesterId: string, resolveConflicts = true, actor = DEFAULT_ACTOR) {
     if (this.progress.status === GeneratorStatus.RUNNING) {
       return;
     }
@@ -157,7 +159,7 @@ export class RoutineGeneratorService {
     this.addLog('Starting routine generation...');
 
     // Run in background
-    this.runGeneration(semesterId, resolveConflicts).catch((err) => {
+    this.runGeneration(semesterId, resolveConflicts, actor).catch((err) => {
       this.logger.error('Generation failed', err);
       this.progress.status = GeneratorStatus.FAILED;
       this.addLog(`CRITICAL ERROR: ${err.message}`);
@@ -232,7 +234,7 @@ export class RoutineGeneratorService {
       .slice(0, THEORY_AUTO_GENERATION_MAX_PERIOD_NUMBER);
   }
 
-  private async runGeneration(semesterId: string, resolveConflicts: boolean) {
+  private async runGeneration(semesterId: string, resolveConflicts: boolean, actor: string) {
     const backupSlots = await this.classSlotRepository.find({ where: { semester_id: semesterId } });
     const lockedSlots = backupSlots.filter(s => s.locked);
 
@@ -497,6 +499,15 @@ export class RoutineGeneratorService {
         await this.classSlotRepository.save(backupSlots);
         this.progress.status = GeneratorStatus.STOPPED;
       } else {
+        // One version line for the whole run, written before the status flips so
+        // that the log is complete once the UI sees COMPLETED.
+        await this.activityLogs.recordGeneration(
+          semesterId,
+          actor,
+          `${this.progress.generatedSlots} of ${total} classes placed, ${this.progress.failedSlots} failed, ` +
+            `${resolvedCount} resolved by conflict resolution, ${lockedSlots.length} locked kept, ` +
+            `${backupSlots.length - lockedSlots.length} previous classes replaced`,
+        );
         this.progress.status = GeneratorStatus.COMPLETED;
         this.progress.endTime = new Date();
 

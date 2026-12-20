@@ -14,9 +14,11 @@ import { Department } from '../../entities/department.entity';
 import { TeacherUnavailability } from '../../entities/teacher-unavailability.entity';
 import { RoomUnavailability } from '../../entities/room-unavailability.entity';
 import { PriorityClass } from '../../entities/priority-class.entity';
+import { ActivityLogsModule } from '../activity-logs/activity-logs.module';
 
 @Module({
   imports: [
+    ActivityLogsModule,
     TypeOrmModule.forFeature([
       ClassSlot,
       Course,

@@ -9,7 +9,7 @@ import { CourseSectionTeacher } from '../../entities/course-section-teacher.enti
 import { TeacherUnavailability } from '../../entities/teacher-unavailability.entity';
 import { RoomUnavailability } from '../../entities/room-unavailability.entity';
 import { CourseLabSection } from '../../entities/course-lab-section.entity';
-import { CreateClassSlotDto } from '../../dtos/class-slot.dto';
+import { CreateClassSlotDto, MoveClassSlotDto } from '../../dtos/class-slot.dto';
 import { UpdateClassSlotDto } from '../../dtos/update-dtos/update-class-slot.dto';
 import { CheckConflictsDto } from '../../dtos/check-conflicts.dto';
 import { Conflict } from './interfaces/conflict.interface';
@@ -234,6 +234,84 @@ export class ClassSlotsService {
 
     const slots = await Promise.all([this.findById(a.id), this.findById(b.id)]);
     return { slots, conflicts };
+  }
+
+  /**
+   * Move one theory class to another day/time (drag and drop on a section routine).
+   * The target must be free for every section taking the class — that is never
+   * forceable. Teacher and room conflicts are refused unless force=true.
+   */
+  async move(id: string, dto: MoveClassSlotDto): Promise<ClassSlot> {
+    const slot = await this.findById(id);
+    if (slot.lab_section_id || !slot.section_id || !slot.course.course_type.startsWith('theory')) {
+      throw new BadRequestException('Only theory classes can be moved this way');
+    }
+    if (slot.locked) {
+      throw new BadRequestException('This class is locked. Unlock it before moving it');
+    }
+
+    const cst = await this.cstRepository.findOne({
+      where: { semester_id: slot.semester_id, course_id: slot.course_id, section_id: slot.section_id },
+    });
+    const sectionIds = [slot.section_id, ...(cst?.combined_section_ids ?? [])];
+    const occupied = await this.sectionsOccupied(slot, sectionIds, dto);
+    if (occupied) throw new ConflictException(`That place is not blank: ${occupied} is already there`);
+
+    if (!dto.force) {
+      const found = await this.checkConflicts({
+        semester_id: slot.semester_id,
+        course_id: slot.course_id,
+        section_id: slot.section_id,
+        day: dto.day,
+        start: dto.start,
+        end: dto.end,
+        room_id: slot.room_id,
+        week: slot.week,
+        teacher_ids: cst?.teacher_ids ?? [],
+        ignoreSlotId: id,
+      });
+      // The room itself does not change, so its size and type are not the move's doing.
+      const conflicts = found.filter((c) => c.type !== 'room_capacity' && c.type !== 'room_type');
+      if (conflicts.length > 0) {
+        throw new ConflictException({
+          message: conflicts.map((c) => c.message).join(' | '),
+          conflicts,
+        });
+      }
+    }
+
+    await this.classSlotRepository.update(id, { day: dto.day, start: dto.start, end: dto.end });
+    return this.findById(id);
+  }
+
+  /** Code of a course already meeting any of these sections at that time —
+   *  including combined classes and lab groups, which hold no section_id of theirs. */
+  private async sectionsOccupied(
+    slot: ClassSlot,
+    sectionIds: string[],
+    at: { day: string; start: string; end: string },
+  ): Promise<string | null> {
+    const semester_id = slot.semester_id;
+    const [others, csts, labs] = await Promise.all([
+      this.classSlotRepository.find({ where: { semester_id, day: at.day }, relations: ['course'] }),
+      this.cstRepository.find({ where: { semester_id } }),
+      this.labSectionRepository.find({ where: { semester_id } }),
+    ]);
+    const taking = (s: ClassSlot): string[] =>
+      s.lab_section_id
+        ? labs.find((l) => l.id === s.lab_section_id)?.section_ids ?? []
+        : [
+            s.section_id,
+            ...(csts.find((c) => c.course_id === s.course_id && c.section_id === s.section_id)?.combined_section_ids ?? []),
+          ];
+    const hit = others.find(
+      (s) =>
+        s.id !== slot.id &&
+        this.timesOverlap(s.start, s.end, at.start, at.end) &&
+        this.weeksOverlap(s.week, slot.week) &&
+        taking(s).some((x) => sectionIds.includes(x)),
+    );
+    return hit ? hit.course?.code ?? 'another class' : null;
   }
 
   async delete(id: string): Promise<void> {

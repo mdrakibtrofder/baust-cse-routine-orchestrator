@@ -36,3 +36,20 @@ export class CreateClassSlotDto {
   @IsBoolean()
   locked?: boolean;
 }
+
+/** Puts one class at another day/time; everything else about it stays. */
+export class MoveClassSlotDto {
+  @IsString()
+  day: string;
+
+  @Matches(/^\d{2}:\d{2}(:\d{2})?$/, { message: 'Start time must be HH:MM or HH:MM:SS format' })
+  start: string;
+
+  @Matches(/^\d{2}:\d{2}(:\d{2})?$/, { message: 'End time must be HH:MM or HH:MM:SS format' })
+  end: string;
+
+  /** Write the move even when it leaves a teacher, room or section conflict. */
+  @IsOptional()
+  @IsBoolean()
+  force?: boolean;
+}

@@ -14,6 +14,7 @@ import { Department } from '../../entities/department.entity';
 import { TeacherUnavailability } from '../../entities/teacher-unavailability.entity';
 import { RoomUnavailability } from '../../entities/room-unavailability.entity';
 import { PriorityClass } from '../../entities/priority-class.entity';
+import { ActivityLogsService } from '../activity-logs/activity-logs.service';
 
 describe('RoutineGeneratorService', () => {
   let service: RoutineGeneratorService;
@@ -49,6 +50,7 @@ describe('RoutineGeneratorService', () => {
         { provide: getRepositoryToken(TeacherUnavailability), useFactory: mockRepository },
         { provide: getRepositoryToken(RoomUnavailability), useFactory: mockRepository },
         { provide: getRepositoryToken(PriorityClass), useFactory: mockRepository },
+        { provide: ActivityLogsService, useValue: { recordGeneration: jest.fn() } },
       ],
     }).compile();
 
