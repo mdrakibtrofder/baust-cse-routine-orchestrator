@@ -73,6 +73,10 @@ const RULES: Record<string, Rule> = {
     action: 'SWAP',
     watch: [{ entity: ClassSlot, where: ({ body }) => ({ id: In([body.slot_a_id, body.slot_b_id]) }) }],
   },
+  'POST class-slots/couple': {
+    action: 'COUPLE',
+    watch: [{ entity: ClassSlot, where: ({ body }) => ({ id: In([body.anchor_id, body.partner_id]) }) }],
+  },
   'POST class-slots/:id/move': { action: 'MOVE', watch: [{ entity: ClassSlot, where: id }] },
   'PATCH class-slots/:id': { watch: [{ entity: ClassSlot, where: id }] },
   'DELETE class-slots/:id': { watch: [{ entity: ClassSlot, where: id }] },

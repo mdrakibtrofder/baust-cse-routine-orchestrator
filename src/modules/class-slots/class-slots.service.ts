@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, IsNull, Repository } from 'typeorm';
+import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import { ClassSlot } from '../../entities/class-slot.entity';
 import { Course } from '../../entities/course.entity';
 import { Section } from '../../entities/section.entity';
@@ -10,10 +10,13 @@ import { CourseSectionTeacher } from '../../entities/course-section-teacher.enti
 import { TeacherUnavailability } from '../../entities/teacher-unavailability.entity';
 import { RoomUnavailability } from '../../entities/room-unavailability.entity';
 import { CourseLabSection } from '../../entities/course-lab-section.entity';
-import { CreateClassSlotDto, MoveClassSlotDto } from '../../dtos/class-slot.dto';
+import { CoupleClassSlotsDto, CreateClassSlotDto, MoveClassSlotDto } from '../../dtos/class-slot.dto';
 import { UpdateClassSlotDto } from '../../dtos/update-dtos/update-class-slot.dto';
 import { CheckConflictsDto } from '../../dtos/check-conflicts.dto';
 import { Conflict } from './interfaces/conflict.interface';
+
+/** Where and when a class meets. */
+type Placement = Pick<ClassSlot, 'day' | 'start' | 'end' | 'room_id' | 'week'>;
 
 @Injectable()
 export class ClassSlotsService {
@@ -238,7 +241,8 @@ export class ClassSlotsService {
   }
 
   /**
-   * Move one class to another day/time (drag and drop on a routine view).
+   * Move one class to another day/time, and optionally another room or week
+   * pattern (drag and drop on a routine view, or a conflict suggestion).
    *
    * A sessional class may only land on one of the configured sessional periods.
    * Every section taking the class must be free there, which cannot be forced;
@@ -250,9 +254,7 @@ export class ClassSlotsService {
     dto: MoveClassSlotDto,
   ): Promise<{ slot: ClassSlot; assignment: CourseSectionTeacher | null }> {
     const slot = await this.findById(id);
-    if (slot.locked) {
-      throw new BadRequestException('This class is locked. Unlock it before moving it');
-    }
+    this.assertUnlocked(slot);
     if (slot.course.course_type.startsWith('sessional')) {
       const periods = await this.dataSource.getRepository(Period).find({ where: { kind: 'sessional', is_break: false } });
       const hhmm = (t: string) => t.slice(0, 5);
@@ -261,67 +263,148 @@ export class ClassSlotsService {
       }
     }
 
+    const place: Placement = {
+      day: dto.day,
+      start: dto.start,
+      end: dto.end,
+      room_id: dto.room_id ?? slot.room_id,
+      week: dto.week ?? slot.week,
+    };
+    const { blocked, messages } = await this.judgePlacement(slot, place, [id]);
+    if (blocked) throw new ConflictException(`The section already has ${blocked} at that time`);
+    if (!dto.force) this.assertNoConflicts(messages);
+
+    const assignment = await this.dataSource.transaction((manager) => this.place(manager, slot, place));
+    return { slot: await this.findById(id), assignment };
+  }
+
+  /**
+   * Couple two 0.75-credit sessionals: they share one day and time, one meeting in
+   * odd weeks and the other in even weeks. The anchor stays where it is (an anchor
+   * running every week becomes odd-week); the partner moves to it. Any conflict is
+   * refused unless force=true.
+   */
+  async couple(dto: CoupleClassSlotsDto): Promise<{ slots: ClassSlot[]; assignment: CourseSectionTeacher | null }> {
+    if (dto.anchor_id === dto.partner_id) throw new BadRequestException('A class cannot be coupled with itself');
+    const [anchor, partner] = await Promise.all([this.findById(dto.anchor_id), this.findById(dto.partner_id)]);
+    if (anchor.semester_id !== partner.semester_id) {
+      throw new BadRequestException('Both classes must belong to the same semester');
+    }
+    if ([anchor, partner].some((s) => s.course.course_type !== 'sessional_0.75')) {
+      throw new BadRequestException('Only 0.75 credit sessional classes can be coupled');
+    }
+    this.assertUnlocked(partner);
+    if (anchor.week === 'EVERY') this.assertUnlocked(anchor);
+
+    const anchorWeek = anchor.week === 'EVERY' ? 'ODD' : anchor.week;
+    const place: Placement = {
+      day: anchor.day,
+      start: anchor.start,
+      end: anchor.end,
+      room_id: dto.keep_room ? partner.room_id : anchor.room_id,
+      week: anchorWeek === 'ODD' ? 'EVEN' : 'ODD',
+    };
+    if (!dto.force) {
+      const { blocked, messages } = await this.judgePlacement(partner, place, [anchor.id, partner.id]);
+      this.assertNoConflicts([
+        ...(blocked ? [`The section already has ${blocked} at that time`] : []),
+        ...messages,
+      ]);
+    }
+
+    const assignment = await this.dataSource.transaction(async (manager) => {
+      if (anchor.week !== anchorWeek) await manager.update(ClassSlot, anchor.id, { week: anchorWeek });
+      return this.place(manager, partner, place);
+    });
+    return { slots: await Promise.all([this.findById(anchor.id), this.findById(partner.id)]), assignment };
+  }
+
+  private assertUnlocked(slot: ClassSlot) {
+    if (slot.locked) {
+      throw new BadRequestException(`${slot.course.code} is locked. Unlock it before moving it`);
+    }
+  }
+
+  private assertNoConflicts(messages: string[]) {
+    if (messages.length > 0) {
+      throw new ConflictException({ message: messages.join(' | '), conflicts: messages.map((message) => ({ message })) });
+    }
+  }
+
+  private assignmentOf(slot: ClassSlot): Promise<CourseSectionTeacher | null> {
+    if (slot.lab_section_id) return Promise.resolve(null);
+    return this.cstRepository.findOne({
+      where: { semester_id: slot.semester_id, course_id: slot.course_id, section_id: slot.section_id },
+    });
+  }
+
+  /** The course's own meetings for this section, in the order its per-class
+   *  teachers (`slot_teacher_ids`) are stored. */
+  private async siblingsInOrder(slot: ClassSlot): Promise<ClassSlot[]> {
+    return this.inWeekOrder(
+      await this.classSlotRepository.find({
+        where: {
+          semester_id: slot.semester_id, course_id: slot.course_id, section_id: slot.section_id, lab_section_id: IsNull(),
+        },
+      }),
+    );
+  }
+
+  /** What would be wrong with `slot` at `at`. `blocked` is a class its students
+   *  already attend then; `messages` are teacher, room and lab-group conflicts. */
+  private async judgePlacement(
+    slot: ClassSlot,
+    at: Placement,
+    ignoreIds: string[],
+  ): Promise<{ blocked: string | null; messages: string[] }> {
     const [cst, lab] = await Promise.all([
-      slot.lab_section_id
-        ? null
-        : this.cstRepository.findOne({
-            where: { semester_id: slot.semester_id, course_id: slot.course_id, section_id: slot.section_id },
-          }),
+      this.assignmentOf(slot),
       slot.lab_section_id ? this.labSectionRepository.findOne({ where: { id: slot.lab_section_id } }) : null,
     ]);
     const sectionIds = lab ? lab.section_ids : [slot.section_id, ...(cst?.combined_section_ids ?? [])];
-    const { blocked, labClash } = await this.sectionsOccupied(slot, sectionIds, dto);
-    if (blocked) throw new ConflictException(`The section already has ${blocked} at that time`);
+    const { blocked, labClash } = await this.sectionsOccupied(slot, sectionIds, at, ignoreIds);
 
-    const siblings = cst?.slot_teacher_ids?.length
-      ? await this.classSlotRepository.find({
-          where: {
-            semester_id: slot.semester_id, course_id: slot.course_id, section_id: slot.section_id, lab_section_id: IsNull(),
-          },
-        })
-      : [];
-    const before = this.inWeekOrder(siblings);
-    const ownTeachers = cst?.slot_teacher_ids?.[before.findIndex((s) => s.id === id)];
-
-    if (!dto.force) {
-      const found = await this.checkConflicts({
-        semester_id: slot.semester_id,
-        course_id: slot.course_id,
-        section_id: slot.section_id,
-        lab_section_id: slot.lab_section_id,
-        day: dto.day,
-        start: dto.start,
-        end: dto.end,
-        room_id: slot.room_id,
-        week: slot.week,
-        teacher_ids: lab ? lab.teacher_ids ?? [] : ownTeachers?.length ? ownTeachers : cst?.teacher_ids ?? [],
-        ignoreSlotId: id,
-      });
-      const messages = [
-        // The room itself does not change, so its size and type are not the move's
-        // doing; sections were already checked above.
-        ...found
-          .filter((c) => !['room_capacity', 'room_type', 'section_double'].includes(c.type))
-          .map((c) => c.message),
-        ...(labClash ? [`The section also has a lab of ${labClash} at that time`] : []),
-      ];
-      if (messages.length > 0) {
-        throw new ConflictException({ message: messages.join(' | '), conflicts: messages.map((message) => ({ message })) });
-      }
+    let teacher_ids = lab ? lab.teacher_ids ?? [] : cst?.teacher_ids ?? [];
+    if (cst?.slot_teacher_ids?.length) {
+      const own = cst.slot_teacher_ids[(await this.siblingsInOrder(slot)).findIndex((s) => s.id === slot.id)];
+      if (own?.length) teacher_ids = own;
     }
-
-    // Per-class teachers are stored by position in the week. When the move changes
-    // that order, reorder them too so every class keeps its own teacher.
-    let assignment: CourseSectionTeacher | null = null;
-    const after = this.inWeekOrder(siblings.map((s) => (s.id === id ? { ...s, day: dto.day, start: dto.start } : s)));
-    await this.dataSource.transaction(async (manager) => {
-      await manager.update(ClassSlot, id, { day: dto.day, start: dto.start, end: dto.end });
-      if (after.some((s, i) => s.id !== before[i].id)) {
-        cst.slot_teacher_ids = after.map((s) => cst.slot_teacher_ids[before.findIndex((b) => b.id === s.id)] ?? []);
-        assignment = await manager.save(CourseSectionTeacher, cst);
-      }
+    const found = await this.checkConflicts({
+      semester_id: slot.semester_id,
+      course_id: slot.course_id,
+      section_id: slot.section_id,
+      lab_section_id: slot.lab_section_id,
+      day: at.day,
+      start: at.start,
+      end: at.end,
+      room_id: at.room_id,
+      week: at.week,
+      teacher_ids,
+      ignoreSlotIds: ignoreIds,
     });
-    return { slot: await this.findById(id), assignment };
+    // Sections are judged above. Keeping the room means its size and type are not
+    // this change's doing.
+    const skip = ['section_double', ...(at.room_id === slot.room_id ? ['room_capacity', 'room_type'] : [])];
+    return {
+      blocked,
+      messages: [
+        ...found.filter((c) => !skip.includes(c.type)).map((c) => c.message),
+        ...(labClash ? [`The section also has a lab of ${labClash} at that time`] : []),
+      ],
+    };
+  }
+
+  /** Writes a placement. Per-class teachers are stored by position in the week, so
+   *  when the order changes they are reordered too and every class keeps its own
+   *  teacher; the changed assignment is returned, otherwise null. */
+  private async place(manager: EntityManager, slot: ClassSlot, at: Placement): Promise<CourseSectionTeacher | null> {
+    const cst = await this.assignmentOf(slot);
+    const before = cst?.slot_teacher_ids?.length ? await this.siblingsInOrder(slot) : [];
+    const after = this.inWeekOrder(before.map((s) => (s.id === slot.id ? { ...s, day: at.day, start: at.start } : s)));
+    await manager.update(ClassSlot, slot.id, { ...at });
+    if (!after.some((s, i) => s.id !== before[i].id)) return null;
+    cst.slot_teacher_ids = after.map((s) => cst.slot_teacher_ids[before.findIndex((b) => b.id === s.id)] ?? []);
+    return manager.save(CourseSectionTeacher, cst);
   }
 
   private inWeekOrder<T extends { day: string; start: string }>(slots: T[]): T[] {
@@ -336,7 +419,8 @@ export class ClassSlotsService {
   private async sectionsOccupied(
     slot: ClassSlot,
     sectionIds: string[],
-    at: { day: string; start: string; end: string },
+    at: Placement,
+    ignoreIds: string[],
   ): Promise<{ blocked: string | null; labClash: string | null }> {
     const semester_id = slot.semester_id;
     const [others, csts, labs] = await Promise.all([
@@ -353,9 +437,9 @@ export class ClassSlotsService {
           ];
     const hits = others.filter(
       (s) =>
-        s.id !== slot.id &&
+        !ignoreIds.includes(s.id) &&
         this.timesOverlap(s.start, s.end, at.start, at.end) &&
-        this.weeksOverlap(s.week, slot.week) &&
+        this.weeksOverlap(s.week, at.week) &&
         taking(s).some((x) => sectionIds.includes(x)),
     );
     const bothLabs = (s: ClassSlot) => !!s.lab_section_id && !!slot.lab_section_id;
