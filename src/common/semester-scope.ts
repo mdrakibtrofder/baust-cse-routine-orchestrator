@@ -25,3 +25,14 @@ export async function resolveSemesterId(
   if (!newest) throw new BadRequestException('Create a semester first');
   return newest.id;
 }
+
+/** Guards operations that rewrite a whole routine: they are only allowed on the
+ *  semester marked active in Semester Settings, never on an older one. */
+export async function assertActiveSemester(db: DataSource | EntityManager, semesterId: string): Promise<Semester> {
+  const active = await db.getRepository(Semester).findOne({ where: { is_active: true } });
+  if (!active) throw new BadRequestException('No semester is active. Set one active in Semester Settings first');
+  if (active.id !== semesterId) {
+    throw new BadRequestException(`Only the active semester (${active.name}) can be generated or cleaned`);
+  }
+  return active;
+}

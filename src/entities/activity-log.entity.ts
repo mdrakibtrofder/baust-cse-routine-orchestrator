@@ -1,6 +1,6 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, Index } from 'typeorm';
 
-export type ActivityAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'MOVE' | 'SWAP' | 'COUPLE' | 'COPY' | 'GENERATE';
+export type ActivityAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'MOVE' | 'SWAP' | 'COUPLE' | 'COPY' | 'GENERATE' | 'CLEAN';
 
 export interface ActivityChange {
   field: string;

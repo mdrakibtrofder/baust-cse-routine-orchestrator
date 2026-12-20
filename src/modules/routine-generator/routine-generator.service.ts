@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ClassSlot } from '../../entities/class-slot.entity';
@@ -13,6 +13,8 @@ import { Department } from '../../entities/department.entity';
 import { TeacherUnavailability } from '../../entities/teacher-unavailability.entity';
 import { RoomUnavailability } from '../../entities/room-unavailability.entity';
 import { PriorityClass } from '../../entities/priority-class.entity';
+import { assertActiveSemester } from '../../common/semester-scope';
+import { CleanRoutineDto } from '../../dtos/clean-routine.dto';
 import { ActivityLogsService, DEFAULT_ACTOR } from '../activity-logs/activity-logs.service';
 
 /** Short name of the home/owning department (BAUST CSE) — mirrors the frontend
@@ -22,6 +24,9 @@ const HOME_DEPT_SHORT_NAME = 'CSE';
  *  constants file. The backend generator cannot import that file directly
  *  because the frontend and orchestrator build separately. */
 const THEORY_AUTO_GENERATION_MAX_PERIOD_NUMBER = 6;
+/** Sentence the user has to type before a routine is cleaned. Keep in sync with
+ *  `CLEAN_ROUTINE_CONFIRMATION` in the frontend constants file. */
+const CLEAN_ROUTINE_CONFIRMATION = 'I confirm that I want to clean routine';
 
 export enum GeneratorStatus {
   IDLE = 'IDLE',
@@ -114,6 +119,9 @@ export class RoutineGeneratorService {
 
   private stopFlag = false;
   private pauseFlag = false;
+  /** True while a run or clean is touching the routine. Outlives the RUNNING
+   *  status: a stopped run still has to put the previous classes back. */
+  private busy = false;
   private conflictsEncountered: string[] = [];
   /** Every line of the current run; `progress.logs` only keeps the newest 500. */
   private fullLog: string[] = [];
@@ -151,9 +159,7 @@ export class RoutineGeneratorService {
   }
 
   async start(semesterId: string, resolveConflicts = true, actor = DEFAULT_ACTOR) {
-    if (this.progress.status === GeneratorStatus.RUNNING) {
-      return;
-    }
+    await this.claim(semesterId);
 
     this.resetState();
     this.progress.status = GeneratorStatus.RUNNING;
@@ -165,7 +171,49 @@ export class RoutineGeneratorService {
       this.logger.error('Generation failed', err);
       this.progress.status = GeneratorStatus.FAILED;
       this.addLog(`CRITICAL ERROR: ${err.message}`);
+    }).finally(() => {
+      this.busy = false;
     });
+  }
+
+  /** Reserves the routine for one operation; released by setting `busy` back. */
+  private async claim(semesterId: string) {
+    if (this.busy) {
+      throw new ConflictException('The routine is being generated or cleaned. Wait for it to finish');
+    }
+    this.busy = true;
+    try {
+      await assertActiveSemester(this.classSlotRepository.manager, semesterId);
+    } catch (err) {
+      this.busy = false;
+      throw err;
+    }
+  }
+
+  /** Empties the active semester's routine. Only classes are removed: teacher
+   *  assignments, lab sections and priority classes stay, so it can be generated
+   *  again. Recorded as one line in the activity log. */
+  async clean(dto: CleanRoutineDto, actor: string): Promise<{ removed: number; kept: number }> {
+    if (dto.confirmation.trim() !== CLEAN_ROUTINE_CONFIRMATION) {
+      throw new BadRequestException(`Type "${CLEAN_ROUTINE_CONFIRMATION}" to clean the routine`);
+    }
+    await this.claim(dto.semester_id);
+    try {
+      const where = { semester_id: dto.semester_id };
+      const { affected } = await this.classSlotRepository.delete(
+        dto.include_locked ? where : { ...where, locked: false },
+      );
+      const removed = affected ?? 0;
+      const kept = await this.classSlotRepository.count({ where });
+      await this.activityLogs.recordClean(
+        dto.semester_id,
+        actor,
+        `${removed} classes removed, ${kept} locked classes kept`,
+      );
+      return { removed, kept };
+    } finally {
+      this.busy = false;
+    }
   }
 
   pause() {

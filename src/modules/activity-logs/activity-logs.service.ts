@@ -121,6 +121,18 @@ export class ActivityLogsService {
     }
   }
 
+  /** One line for a cleaned routine; the version number stays as it is. */
+  async recordClean(semesterId: string, actor: string, summary: string): Promise<void> {
+    try {
+      await this.save(
+        [{ semester_id: semesterId, entity: 'Routine', action: 'CLEAN', title: 'Routine cleaned', summary }],
+        actor,
+      );
+    } catch (err) {
+      this.logger.error(`Could not log the routine clean: ${err}`);
+    }
+  }
+
   /** Replaces the semester's stored generation log with this run's. */
   async saveLastRun(semesterId: string, run: GenerationRun): Promise<void> {
     try {

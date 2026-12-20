@@ -1,4 +1,5 @@
 import { Controller, Get, Param, ParseUUIDPipe, Post, Body, Req } from '@nestjs/common';
+import { CleanRoutineDto } from '../../dtos/clean-routine.dto';
 import { ActivityLogsService } from '../activity-logs/activity-logs.service';
 import { RoutineGeneratorService } from './routine-generator.service';
 
@@ -28,6 +29,12 @@ export class RoutineGeneratorController {
   ) {
     await this.generatorService.start(semesterId, resolveConflicts !== false, this.activityLogs.actorOf(req));
     return { success: true, message: 'Generation started' };
+  }
+
+  /** Remove every class of the active semester's routine. */
+  @Post('clean')
+  clean(@Req() req: any, @Body() dto: CleanRoutineDto) {
+    return this.generatorService.clean(dto, this.activityLogs.actorOf(req));
   }
 
   @Post('pause')
