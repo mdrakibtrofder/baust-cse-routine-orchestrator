@@ -1,3 +1,4 @@
+import { DataSource } from 'typeorm';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -27,6 +28,7 @@ describe('PriorityClassesService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         PriorityClassesService,
+        { provide: DataSource, useValue: { transaction: jest.fn(), getRepository: jest.fn() } },
         {
           provide: getRepositoryToken(PriorityClass),
           useValue: {

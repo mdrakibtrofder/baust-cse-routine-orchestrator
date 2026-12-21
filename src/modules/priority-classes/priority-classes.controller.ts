@@ -1,6 +1,6 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, Query } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Put, Body, Param, Query } from '@nestjs/common';
 import { PriorityClassesService } from './priority-classes.service';
-import { CreatePriorityClassBatchDto, CreatePriorityClassDto } from '../../dtos/priority-class.dto';
+import { CreatePriorityClassBatchDto, CreatePriorityClassDto, SaveCourseRoomsDto } from '../../dtos/priority-class.dto';
 import { UpdatePriorityClassDto } from '../../dtos/update-priority-class.dto';
 
 @Controller('priority-classes')
@@ -25,6 +25,11 @@ export class PriorityClassesController {
   @Post('batch')
   createBatch(@Body() dto: CreatePriorityClassBatchDto) {
     return this.priorityClassesService.createBatch(dto);
+  }
+
+  @Put('room-mappings')
+  saveCourseRooms(@Body() dto: SaveCourseRoomsDto) {
+    return this.priorityClassesService.saveCourseRooms(dto);
   }
 
   @Patch(':id')

@@ -37,6 +37,11 @@ export class PriorityClass {
   @Column({ type: 'varchar', array: true, default: () => 'array[]::varchar[]' })
   days: string[];
 
+  /** SCHEDULE: days, times and rooms for a section's classes. ROOM: one course of
+   *  the section (course_ids[0]) is held in room_ids; days and times are unused. */
+  @Column({ type: 'varchar', length: 10, default: 'SCHEDULE' })
+  kind: 'SCHEDULE' | 'ROOM';
+
   @Column({ type: 'varchar', length: 20, default: 'Theory' })
   course_type: 'Theory' | 'Sessional';
 

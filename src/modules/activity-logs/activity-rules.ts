@@ -131,6 +131,12 @@ const RULES: Record<string, Rule> = {
     ],
   },
 
+  'PUT priority-classes/room-mappings': {
+    watch: [{
+      entity: PriorityClass,
+      where: ({ body }) => ({ semester_id: body.semester_id, kind: 'ROOM', section_id: In(body.section_ids ?? []) }),
+    }],
+  },
   'POST priority-classes/batch': { watch: [{ entity: PriorityClass, created: true }] },
   'PATCH settings': { watch: [{ entity: AppSetting, where: () => ({}) }] },
   'POST semesters/:id/copy-from': { action: 'COPY', watch: [{ entity: Semester, where: id }], summary: copySummary },

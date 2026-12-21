@@ -37,6 +37,10 @@ export class CreatePriorityClassDto {
   course_type: 'Theory' | 'Sessional';
 
   @IsOptional()
+  @IsIn(['SCHEDULE', 'ROOM'])
+  kind?: 'SCHEDULE' | 'ROOM';
+
+  @IsOptional()
   @IsArray()
   @IsUUID(undefined, { each: true })
   course_ids?: string[];
@@ -65,4 +69,42 @@ export class CreatePriorityClassBatchDto extends OmitType(CreatePriorityClassDto
   @ArrayUnique()
   @IsUUID(undefined, { each: true })
   section_ids: string[];
+}
+
+export class CourseRoomDto {
+  @IsUUID()
+  course_id: string;
+
+  /** Null removes the course's mapping. */
+  @IsOptional()
+  @IsUUID()
+  room_id: string | null;
+}
+
+/** Sets which room each listed course uses, for every one of `section_ids`.
+ *  Courses not listed are left as they are. */
+export class SaveCourseRoomsDto {
+  @IsUUID()
+  semester_id: string;
+
+  @IsUUID()
+  department_id: string;
+
+  @IsInt()
+  level: number;
+
+  @IsString()
+  @IsNotEmpty()
+  term: string;
+
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsUUID(undefined, { each: true })
+  section_ids: string[];
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CourseRoomDto)
+  mappings: CourseRoomDto[];
 }

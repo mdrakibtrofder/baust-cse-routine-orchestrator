@@ -487,15 +487,22 @@ export class RoutineGeneratorService {
         where: { semester_id: semesterId },
       });
 
-      // Link priority classes to placement units
-      const prioritizedUnits: { unit: PlacementUnit; priority?: PriorityClass }[] = units.map(unit => {
-        const priority = priorityClasses.find(p => {
-          const sectionMatch = p.section_id === unit.target.sectionId || 
-            (unit.target.coveredSectionIds && unit.target.coveredSectionIds.includes(p.section_id));
-          const courseMatch = !p.course_ids || p.course_ids.length === 0 || p.course_ids.includes(unit.target.courseId);
-          return sectionMatch && courseMatch;
-        });
-        return { unit, priority };
+      // Link priority rules to placement units. A section's time/day rule and its
+      // course-to-room mapping are combined; the mapped room wins over the rule's rooms.
+      const coversUnit = (p: PriorityClass, unit: PlacementUnit) =>
+        p.section_id === unit.target.sectionId || unit.target.coveredSectionIds.includes(p.section_id);
+      const prioritizedUnits: { unit: PlacementUnit; priority?: PriorityClass; roomOnly?: PriorityClass }[] = units.map(unit => {
+        const schedule = priorityClasses.find(
+          p => p.kind !== 'ROOM' && coversUnit(p, unit) &&
+            (!p.course_ids || p.course_ids.length === 0 || p.course_ids.includes(unit.target.courseId)),
+        );
+        const room = priorityClasses.find(
+          p => p.kind === 'ROOM' && coversUnit(p, unit) && p.course_ids?.includes(unit.target.courseId),
+        );
+        if (schedule && room) {
+          return { unit, priority: { ...schedule, room_ids: room.room_ids }, roomOnly: room };
+        }
+        return { unit, priority: schedule ?? room };
       });
 
       // Sort prioritized units: priority ones first, then sessional, then theory
@@ -512,7 +519,7 @@ export class RoutineGeneratorService {
 
       // 5. Iterate and generate
       const failedPlacements: FailedPlacement[] = [];
-      for (const { unit, priority } of prioritizedUnits) {
+      for (const { unit, priority, roomOnly } of prioritizedUnits) {
         if (this.stopFlag) break;
 
         const target = unit.target;
@@ -542,6 +549,10 @@ export class RoutineGeneratorService {
           if (priority) {
             this.addLog(`Priority Class matching found for ${target.label}. Attempting with priority constraints...`);
             success = await this.generateSlot(ctx, slotTarget, assignedDays, priority);
+            if (!success && roomOnly) {
+              this.addLog(`Trying ${target.label} in its mapped room at any time...`);
+              success = await this.generateSlot(ctx, slotTarget, assignedDays, roomOnly);
+            }
             if (!success) {
               this.addLog(`Failed to place ${target.label} under priority constraints. Falling back to standard generation...`);
             }

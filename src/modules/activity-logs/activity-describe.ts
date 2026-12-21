@@ -230,6 +230,18 @@ async function describePriorities(m: EntityManager, rows: PriorityClass[]): Prom
     const room = list((r.room_ids ?? []).map(roomOf), 'Any room');
     const times = list((r.time_slots ?? []).map(range), 'Any time');
     const days = list(r.days ?? [], 'Any day');
+    if (r.kind === 'ROOM') {
+      return {
+        id: r.id,
+        key: `${r.section_id}|${r.course_ids?.[0]}`,
+        title: `Course room · ${section}`,
+        semesterId: r.semester_id,
+        fields: { Course: course, Room: room },
+        course,
+        section,
+        room,
+      };
+    }
     return {
       id: r.id,
       key: r.id,
