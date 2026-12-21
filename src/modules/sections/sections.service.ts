@@ -110,6 +110,7 @@ export class SectionsService {
         end: s.end,
         week: s.week,
         locked: s.locked,
+        skipped: s.skipped,
       })),
       assignments: assignments.map((a) => ({
         id: a.id,

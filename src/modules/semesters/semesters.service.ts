@@ -320,6 +320,7 @@ export class SemestersService {
           week: s.week,
           lab_section_id: lab_section_id ?? null,
           locked: s.locked,
+          skipped: s.skipped,
         });
       }
       for (let i = 0; i < rows.length; i += 500) {

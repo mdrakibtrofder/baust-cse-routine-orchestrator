@@ -92,14 +92,22 @@ export class LabSectionsService {
     if (!lg) throw new NotFoundException(`Lab section ${labSectionId} not found`);
 
     return this.dataSource.transaction(async (manager) => {
-      // Fetch existing slots
+      // Fetch existing slots. Skipped ones are preserved: they sit on the
+      // Skipped Classes list and must not be recreated as normal classes.
       const existingSlots = await manager.find(ClassSlot, {
         where: { lab_section_id: labSectionId },
       });
-      
-      // Delete all existing slots
-      await manager.delete(ClassSlot, { lab_section_id: labSectionId });
-      
+      const skippedSlots = existingSlots.filter((s) => s.skipped);
+
+      // Delete all non-skipped existing slots
+      await manager
+        .createQueryBuilder()
+        .delete()
+        .from(ClassSlot)
+        .where('lab_section_id = :labSectionId', { labSectionId })
+        .andWhere('skipped = :skipped', { skipped: false })
+        .execute();
+
       // Create new slots preserving locked status from input
       const entities = slots.map((s) =>
         manager.create(ClassSlot, {
@@ -113,10 +121,12 @@ export class LabSectionsService {
           room_id: s.room_id,
           week: (s.week || 'EVERY') as any,
           locked: s.locked ?? false,
+          skipped: false,
         }),
       );
-      
-      return await manager.save(ClassSlot, entities);
+
+      const saved = await manager.save(ClassSlot, entities);
+      return [...skippedSlots, ...saved];
     });
   }
 }

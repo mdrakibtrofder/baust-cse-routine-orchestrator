@@ -200,15 +200,26 @@ export class RoutineGeneratorService {
     await this.claim(dto.semester_id);
     try {
       const where = { semester_id: dto.semester_id };
-      const { affected } = await this.classSlotRepository.delete(
-        dto.include_locked ? where : { ...where, locked: false },
-      );
-      const removed = affected ?? 0;
+      let removed: number;
+      if (dto.include_locked) {
+        const { affected } = await this.classSlotRepository.delete(where);
+        removed = affected ?? 0;
+      } else {
+        // Preserve both user-pinned locked slots and skipped slots.
+        const { affected } = await this.classSlotRepository
+          .createQueryBuilder()
+          .delete()
+          .where('semester_id = :semesterId', { semesterId: dto.semester_id })
+          .andWhere('locked = :locked', { locked: false })
+          .andWhere('skipped = :skipped', { skipped: false })
+          .execute();
+        removed = affected ?? 0;
+      }
       const kept = await this.classSlotRepository.count({ where });
       await this.activityLogs.recordClean(
         dto.semester_id,
         actor,
-        `${removed} classes removed, ${kept} locked classes kept`,
+        `${removed} classes removed, ${kept} locked/skipped classes kept`,
       );
       return { removed, kept };
     } finally {
@@ -313,21 +324,32 @@ export class RoutineGeneratorService {
   private async runGeneration(semesterId: string, resolveConflicts: boolean, actor: string) {
     const backupSlots = await this.classSlotRepository.find({ where: { semester_id: semesterId } });
     const lockedSlots = backupSlots.filter(s => s.locked);
+    const skippedSlots = backupSlots.filter(s => s.skipped);
 
     try {
-      // 1. Clear non-locked slots for the semester.
+      // 1. Clear non-locked, non-skipped slots for the semester.
       //    Locked slots are user-pinned entries and must be preserved across
-      //    every regeneration. We only wipe the rows whose `locked` flag is
-      //    explicitly false; if there are no locked slots we wipe everything.
-      if (lockedSlots.length > 0) {
-        this.addLog(`Preserving ${lockedSlots.length} locked class slot(s).`);
+      //    every regeneration. Skipped slots are on the Skipped Classes list and
+      //    must never be placed automatically, so their rows are preserved too
+      //    (they are excluded from conflict checks and never re-generated).
+      //    We only wipe the rows whose `locked` and `skipped` flags are both
+      //    explicitly false; if there are no such preserved slots we wipe
+      //    everything.
+      if (lockedSlots.length > 0 || skippedSlots.length > 0) {
+        if (lockedSlots.length > 0) {
+          this.addLog(`Preserving ${lockedSlots.length} locked class slot(s).`);
+        }
+        if (skippedSlots.length > 0) {
+          this.addLog(`Preserving ${skippedSlots.length} skipped class slot(s).`);
+        }
         const deleted = await this.classSlotRepository
           .createQueryBuilder()
           .delete()
           .where('semester_id = :semesterId', { semesterId })
           .andWhere('locked = :locked', { locked: false })
+          .andWhere('skipped = :skipped', { skipped: false })
           .execute();
-        this.addLog(`Removed ${deleted.affected ?? 0} non-locked class slot(s) before regeneration.`);
+        this.addLog(`Removed ${deleted.affected ?? 0} non-locked/non-skipped class slot(s) before regeneration.`);
         this.progress.lockedSlotsPreserved = lockedSlots.length;
       } else {
         const deleted = await this.classSlotRepository
@@ -409,6 +431,24 @@ export class RoutineGeneratorService {
         }
       }
 
+      // Track skipped slots by course-section/lab-section. A skipped slot is
+      // never scheduled again, so it is subtracted from the slots that still
+      // need generating for that course-section/lab-section.
+      const skippedCountsByCourseSection = new Map<string, number>(); // key: courseId:sectionId
+      const skippedCountsByLabSection = new Map<string, number>();     // key: labSectionId
+      for (const slot of skippedSlots) {
+        if (slot.lab_section_id) {
+          skippedCountsByLabSection.set(slot.lab_section_id, (skippedCountsByLabSection.get(slot.lab_section_id) ?? 0) + 1);
+          this.addLog(`SKIPPED: Excluding lab section slot: ${ctx.coursesById.get(slot.course_id)?.code} (Lab Sec ${ctx.labSectionsById.get(slot.lab_section_id)?.label})`);
+        } else if (slot.section_id) {
+          const key = `${slot.course_id}:${slot.section_id}`;
+          skippedCountsByCourseSection.set(key, (skippedCountsByCourseSection.get(key) ?? 0) + 1);
+          const course = ctx.coursesById.get(slot.course_id);
+          const section = ctx.sectionsById.get(slot.section_id);
+          this.addLog(`SKIPPED: Excluding slot: ${course?.code} (L${section?.level} T${section?.term} Sec ${section?.name})`);
+        }
+      }
+
       // 3. Build placement units
       const units: PlacementUnit[] = [];
 
@@ -422,8 +462,9 @@ export class RoutineGeneratorService {
           .filter((s): s is Section => !!s);
         const slotsNeeded = this.slotsNeededFor(l.course.course_type, l.course.credit);
         const lockedSlotsForThisLab = lockedCountsByLabSection.get(l.id) ?? 0;
-        const slotsToGenerate = slotsNeeded - lockedSlotsForThisLab;
-        
+        const skippedSlotsForThisLab = skippedCountsByLabSection.get(l.id) ?? 0;
+        const slotsToGenerate = slotsNeeded - lockedSlotsForThisLab - skippedSlotsForThisLab;
+
         if (slotsToGenerate > 0) {
           units.push({
             target: {
@@ -456,7 +497,8 @@ export class RoutineGeneratorService {
         const key = `${a.course_id}:${a.section_id}`;
         const slotsNeeded = this.slotsNeededFor(a.course.course_type, a.course.credit);
         const lockedSlotsForThisSection = lockedCountsByCourseSection.get(key) ?? 0;
-        const slotsToGenerate = slotsNeeded - lockedSlotsForThisSection;
+        const skippedSlotsForThisSection = skippedCountsByCourseSection.get(key) ?? 0;
+        const slotsToGenerate = slotsNeeded - lockedSlotsForThisSection - skippedSlotsForThisSection;
 
         if (slotsToGenerate > 0) {
           units.push({
@@ -692,6 +734,7 @@ export class RoutineGeneratorService {
             semester_id: ctx.semesterId,
             course_id: target.courseId,
             day: day.name,
+            skipped: false,
           },
         });
         for (const os of otherSectionSlots) {
@@ -761,7 +804,7 @@ export class RoutineGeneratorService {
   ): Promise<boolean> {
     // Room conflict (already assigned, any overlapping time with overlapping week)
     const roomSlots = await this.classSlotRepository.find({
-      where: { semester_id: ctx.semesterId, day, room_id: room.id },
+      where: { semester_id: ctx.semesterId, day, room_id: room.id, skipped: false },
     });
     if (roomSlots.some(s => 
       this.timesOverlap(s.start, s.end, period.start, period.end) && 
@@ -801,7 +844,7 @@ export class RoutineGeneratorService {
     // including lab-section slots (which occupy all their mapped sections),
     // checking week overlap
     const daySlots = await this.classSlotRepository.find({
-      where: { semester_id: ctx.semesterId, day },
+      where: { semester_id: ctx.semesterId, day, skipped: false },
     });
 
     for (const slot of daySlots) {
@@ -892,6 +935,7 @@ export class RoutineGeneratorService {
       end: period.end,
       week: week || this.getWeekPattern(target.courseType),
       locked: false,
+      skipped: false,
     });
   }
 
@@ -995,7 +1039,7 @@ export class RoutineGeneratorService {
             if (roomUn) continue;
 
             const roomSlots = await this.classSlotRepository.find({
-              where: { semester_id: ctx.semesterId, day: day.name, room_id: room.id },
+              where: { semester_id: ctx.semesterId, day: day.name, room_id: room.id, skipped: false },
             });
             const occupants = roomSlots.filter(s =>
               this.timesOverlap(s.start, s.end, period.start, period.end) &&
@@ -1025,9 +1069,9 @@ export class RoutineGeneratorService {
     ctx: SchedulingContext,
     occupant: ClassSlot,
   ): Promise<boolean> {
-    // Locked slots are user-pinned schedule entries; they must NEVER be
-    // relocated by the generator, otherwise the lock contract is broken.
-    if (occupant.locked) {
+    // Locked slots are user-pinned schedule entries and skipped slots are on
+    // the Skipped Classes list; neither may be relocated by the generator.
+    if (occupant.locked || occupant.skipped) {
       return false;
     }
 

@@ -75,9 +75,13 @@ export class ClassSlotsService {
       teacher_ids: teacherIds,
     };
 
-    const conflicts = await this.checkConflicts(conflictDto);
-    if (conflicts.length > 0) {
-      throw new ConflictException({ message: 'Conflicts detected', conflicts });
+    // A skipped class is never placed on the routine, so it cannot clash with
+    // anything — skip conflict validation when creating one.
+    if (!dto.skipped) {
+      const conflicts = await this.checkConflicts(conflictDto);
+      if (conflicts.length > 0) {
+        throw new ConflictException({ message: 'Conflicts detected', conflicts });
+      }
     }
 
     const slot = this.classSlotRepository.create({
@@ -91,18 +95,21 @@ export class ClassSlotsService {
   async update(id: string, dto: UpdateClassSlotDto): Promise<ClassSlot> {
     const slot = await this.findById(id);
 
-    // Check if only locked is being modified - compare all keys!
-    let onlyModifyingLocked = true;
+    // Check if only locked/skipped flags are being modified - compare all keys!
+    let onlyModifyingFlags = true;
     for (const key of Object.keys(dto)) {
-      if (key === 'locked') continue;
+      if (key === 'locked' || key === 'skipped') continue;
       // @ts-ignore
       if (dto[key] !== slot[key]) {
-        onlyModifyingLocked = false;
+        onlyModifyingFlags = false;
         break;
       }
     }
 
-    if (!onlyModifyingLocked) {
+    // Skip conflict validation when only the locked/skipped flags change, and
+    // whenever the slot is (or becomes) skipped — it is not placed on the routine.
+    const willBeSkipped = dto.skipped ?? slot.skipped;
+    if (!onlyModifyingFlags && !willBeSkipped) {
       // Get teacher ids - check if it's a lab slot or regular
       let teacherIds: string[] = [];
       if (slot.lab_section_id) {
@@ -151,6 +158,11 @@ export class ClassSlotsService {
     // entirely leaves the FK column as the only thing describing the room, which
     // persists correctly *and* comes back correct.
     delete (slot as { room?: Room | null }).room;
+
+    // Locked and skipped are mutually exclusive: turning one on turns the other
+    // off, so a course-section can never sit in both lists at once.
+    if (dto.skipped === true) dto.locked = false;
+    if (dto.locked === true) dto.skipped = false;
 
     Object.assign(slot, dto);
     await this.classSlotRepository.save(slot);
@@ -463,6 +475,7 @@ export class ClassSlotsService {
       .andWhere('course_id = :courseId', { courseId })
       .andWhere('section_id = :sectionId', { sectionId })
       .andWhere('locked = :locked', { locked: false })
+      .andWhere('skipped = :skipped', { skipped: false })
       .execute();
   }
 
@@ -516,7 +529,7 @@ export class ClassSlotsService {
     }
 
     return this.dataSource.transaction(async (manager) => {
-      // Fetch existing slots to keep locked ones
+      // Fetch existing slots to keep locked and skipped ones
       const existingSlots = await manager.find(ClassSlot, {
         where: {
           semester_id: semesterId,
@@ -527,13 +540,14 @@ export class ClassSlotsService {
       });
       
       const lockedSlots = existingSlots.filter(s => s.locked);
+      const skippedSlots = existingSlots.filter(s => s.skipped);
       
-      // Delete non-locked slots
+      // Delete non-locked, non-skipped slots
       await manager
         .createQueryBuilder()
         .delete()
         .from(ClassSlot)
-        .where('semester_id = :semesterId AND course_id = :courseId AND section_id = :sectionId AND lab_section_id IS NULL AND locked = false', {
+        .where('semester_id = :semesterId AND course_id = :courseId AND section_id = :sectionId AND lab_section_id IS NULL AND locked = false AND skipped = false', {
           semesterId,
           courseId,
           sectionId,
@@ -552,12 +566,13 @@ export class ClassSlotsService {
           room_id: s.room_id,
           week: (s.week || 'EVERY') as any,
           locked: false,
+          skipped: false,
         }),
       );
       
-      // Save new slots and keep locked ones
+      // Save new slots and keep locked/skipped ones
       const savedNew = await manager.save(ClassSlot, newEntities);
-      return [...lockedSlots, ...savedNew];
+      return [...lockedSlots, ...skippedSlots, ...savedNew];
     });
   }
 

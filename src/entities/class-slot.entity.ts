@@ -45,6 +45,13 @@ export class ClassSlot {
   @Column({ type: 'boolean', default: false })
   locked: boolean;
 
+  /** When true the routine generator skips this slot entirely every time — it is
+   *  never placed automatically while it stays on the Skipped Classes list.
+   *  Mutually exclusive with `locked` and with any Priority Class rule that
+   *  covers the same course-section. */
+  @Column({ type: 'boolean', default: false })
+  skipped: boolean;
+
   @CreateDateColumn({ type: "timestamptz" })
   created_at: Date;
 

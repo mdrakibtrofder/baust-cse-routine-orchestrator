@@ -35,6 +35,10 @@ export class CreateClassSlotDto {
   @IsOptional()
   @IsBoolean()
   locked?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  skipped?: boolean;
 }
 
 /** Puts one class at another day/time, and optionally in another room or week
