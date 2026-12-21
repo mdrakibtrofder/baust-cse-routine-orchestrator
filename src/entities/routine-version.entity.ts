@@ -13,6 +13,8 @@ export interface GenerationRun {
   failed: number;
   resolved: number;
   locked_kept: number;
+  /** Classes marked skipped and left out (missing in runs saved before this existed). */
+  skipped?: number;
   /** Classes that could not be placed, with the reason. */
   problems: string[];
   logs: string[];

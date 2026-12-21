@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { CourseLabSection } from '../../entities/course-lab-section.entity';
@@ -68,6 +68,12 @@ export class LabSectionsService {
     const lg = await this.repo.findOne({ where: { id } });
     if (!lg) throw new NotFoundException(`Lab section ${id} not found`);
     if (dto.teacher_ids !== undefined) lg.teacher_ids = dto.teacher_ids;
+    if (dto.skipped !== undefined) {
+      if (dto.skipped && (await this.slotRepo.count({ where: { lab_section_id: id } })) > 0) {
+        throw new ConflictException('This lab section already has classes in the routine. Remove them before skipping it.');
+      }
+      lg.skipped = dto.skipped;
+    }
     return this.repo.save(lg);
   }
 
@@ -125,6 +131,8 @@ export class LabSectionsService {
         }),
       );
 
+      // A lab section given classes is no longer skipped.
+      if (entities.length > 0 && lg.skipped) await manager.update(CourseLabSection, labSectionId, { skipped: false });
       const saved = await manager.save(ClassSlot, entities);
       return [...skippedSlots, ...saved];
     });

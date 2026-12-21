@@ -46,6 +46,8 @@ export interface GeneratorProgress {
    *  this regeneration. A value >0 means at least one slot was kept intact
    *  while everything else was rebuilt from scratch. */
   lockedSlotsPreserved: number;
+  /** Classes marked skipped: left out of generation on purpose. */
+  skippedClasses: number;
   logs: string[];
   startTime?: Date;
   endTime?: Date;
@@ -114,6 +116,7 @@ export class RoutineGeneratorService {
     generatedSlots: 0,
     failedSlots: 0,
     lockedSlotsPreserved: 0,
+    skippedClasses: 0,
     logs: [],
   };
 
@@ -260,6 +263,7 @@ export class RoutineGeneratorService {
       generatedSlots: 0,
       failedSlots: 0,
       lockedSlotsPreserved: 0,
+      skippedClasses: 0,
       logs: [],
     };
   }
@@ -293,6 +297,7 @@ export class RoutineGeneratorService {
       failed: p.failedSlots,
       resolved,
       locked_kept: p.lockedSlotsPreserved,
+      skipped: p.skippedClasses,
       problems: this.conflictsEncountered,
       logs: this.fullLog,
     });
@@ -453,6 +458,11 @@ export class RoutineGeneratorService {
       const units: PlacementUnit[] = [];
 
       for (const l of labSections) {
+        if (l.skipped) {
+          this.progress.skippedClasses++;
+          this.addLog(`SKIPPED: ${l.course.code} (Lab Sec ${l.label}) is marked skip — no room, day or time given.`);
+          continue;
+        }
         if (!l.course.course_type.includes('sessional')) {
           this.addLog(`SKIPPING lab section ${l.course.code}-${l.label}: course is not sessional.`);
           continue;
@@ -490,6 +500,11 @@ export class RoutineGeneratorService {
         const isSessional = a.course.course_type.includes('sessional');
         if (isSessional && labCoveredSections.get(a.course_id)?.has(a.section_id)) {
           continue; // scheduled via its lab sections
+        }
+        if (a.skipped) {
+          this.progress.skippedClasses++;
+          this.addLog(`SKIPPED: ${a.course.code} (L${a.section.level} T${a.section.term} Sec ${a.section.name}) is marked skip — no room, day or time given.`);
+          continue;
         }
         const isSplit = a.course.course_type === 'sessional_3.0' &&
           Array.isArray(a.slot_teacher_ids) &&

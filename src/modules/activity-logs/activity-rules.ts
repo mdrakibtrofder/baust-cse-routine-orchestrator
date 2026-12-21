@@ -96,6 +96,13 @@ const RULES: Record<string, Rule> = {
       where: ({ body }) => ({ semester_id: body.semester_id, course_id: body.course_id, section_id: body.section_id }),
     }],
   },
+  'PUT assignments/skip': {
+    watch: [{
+      entity: CourseSectionTeacher,
+      created: true,
+      where: ({ body }) => ({ semester_id: body.semester_id, course_id: body.course_id, section_id: body.section_id }),
+    }],
+  },
   'DELETE assignments/:id': { watch: [{ entity: CourseSectionTeacher, where: id }] },
   'POST teachers/:id/move-assignments': {
     watch: [{

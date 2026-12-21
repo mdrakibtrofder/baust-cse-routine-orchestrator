@@ -1,4 +1,4 @@
-import { IsUUID, IsArray, IsOptional } from 'class-validator';
+import { IsUUID, IsArray, IsOptional, IsBoolean } from 'class-validator';
 
 export class CreateAssignmentDto {
   @IsUUID()
@@ -22,4 +22,18 @@ export class CreateAssignmentDto {
   @IsArray()
   combined_section_ids?: string[] | null;
 
+}
+
+export class SkipClassDto {
+  @IsUUID()
+  semester_id: string;
+
+  @IsUUID()
+  course_id: string;
+
+  @IsUUID()
+  section_id: string;
+
+  @IsBoolean()
+  skipped: boolean;
 }

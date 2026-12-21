@@ -28,6 +28,10 @@ export class CourseSectionTeacher {
   @Column({ type: 'uuid', array: true, nullable: true, default: null })
   combined_section_ids: string[] | null;
 
+  /** Skipped: left without room, day and time; routine generation passes it over. */
+  @Column({ type: 'boolean', default: false })
+  skipped: boolean;
+
 
   @CreateDateColumn({ type: "timestamptz" })
   created_at: Date;

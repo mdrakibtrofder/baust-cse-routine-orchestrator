@@ -1,4 +1,4 @@
-import { IsArray, IsOptional, IsString, IsUUID, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { IsBoolean, IsArray, IsOptional, IsString, IsUUID, MaxLength, MinLength, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class LabSectionItemDto {
@@ -32,6 +32,10 @@ export class BatchSaveLabSectionsDto {
 
 /** Quick single-field edits without re-submitting the whole batch. */
 export class UpdateLabSectionDto {
+  @IsOptional()
+  @IsBoolean()
+  skipped?: boolean;
+
   @IsOptional()
   @IsArray()
   @IsUUID('all', { each: true })

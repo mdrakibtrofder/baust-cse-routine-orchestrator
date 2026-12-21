@@ -89,7 +89,9 @@ export class ClassSlotsService {
       week: dto.week || 'EVERY',
     });
 
-    return this.classSlotRepository.save(slot);
+    const saved = await this.classSlotRepository.save(slot);
+    await this.unskip(this.dataSource.manager, saved);
+    return saved;
   }
 
   async update(id: string, dto: UpdateClassSlotDto): Promise<ClassSlot> {
@@ -572,8 +574,22 @@ export class ClassSlotsService {
       
       // Save new slots and keep locked/skipped ones
       const savedNew = await manager.save(ClassSlot, newEntities);
+      if (savedNew.length > 0) await this.unskip(manager, savedNew[0]);
       return [...lockedSlots, ...skippedSlots, ...savedNew];
     });
+  }
+
+  /** A class given a room, day and time is no longer skipped. */
+  private async unskip(manager: EntityManager, slot: Pick<ClassSlot, 'semester_id' | 'course_id' | 'section_id' | 'lab_section_id'>) {
+    if (slot.lab_section_id) {
+      await manager.update(CourseLabSection, { id: slot.lab_section_id, skipped: true }, { skipped: false });
+    } else if (slot.section_id) {
+      await manager.update(
+        CourseSectionTeacher,
+        { semester_id: slot.semester_id, course_id: slot.course_id, section_id: slot.section_id, skipped: true },
+        { skipped: false },
+      );
+    }
   }
 
   async checkConflicts(dto: CheckConflictsDto): Promise<Conflict[]> {

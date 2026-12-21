@@ -1,6 +1,6 @@
-import { Controller, Get, Post, Delete, Param, Body, Query } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Param, Body, Query } from '@nestjs/common';
 import { AssignmentsService } from './assignments.service';
-import { CreateAssignmentDto } from '../../dtos/assignment.dto';
+import { CreateAssignmentDto, SkipClassDto } from '../../dtos/assignment.dto';
 
 @Controller('assignments')
 export class AssignmentsController {
@@ -23,6 +23,11 @@ export class AssignmentsController {
   @Post()
   createOrUpdate(@Body() dto: CreateAssignmentDto) {
     return this.assignmentsService.createOrUpdate(dto);
+  }
+
+  @Put('skip')
+  setSkipped(@Body() dto: SkipClassDto) {
+    return this.assignmentsService.setSkipped(dto);
   }
 
   @Get('teacher/:teacherId')

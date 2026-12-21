@@ -27,6 +27,10 @@ export class CourseLabSection {
   @Column({ type: 'uuid', array: true, default: () => 'array[]::uuid[]' })
   teacher_ids: string[];
 
+  /** Skipped: left without room, day and time; routine generation passes it over. */
+  @Column({ type: 'boolean', default: false })
+  skipped: boolean;
+
 
   @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
