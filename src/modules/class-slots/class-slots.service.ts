@@ -145,7 +145,7 @@ export class ClassSlotsService {
         ignoreCourseSectionSlots: true,
       };
 
-      const conflicts = await this.checkConflicts(conflictDto);
+      const conflicts = this.causedByMove(slot, conflictDto, await this.checkConflicts(conflictDto));
       if (conflicts.length > 0) {
         throw new ConflictException({ message: 'Conflicts detected', conflicts });
       }
@@ -228,8 +228,8 @@ export class ClassSlotsService {
     });
 
     const conflicts: Conflict[] = [
-      ...(await this.checkConflicts(dtoFor(a, b, teachersA))),
-      ...(await this.checkConflicts(dtoFor(b, a, teachersB))),
+      ...this.causedByMove(a, b, await this.checkConflicts(dtoFor(a, b, teachersA))),
+      ...this.causedByMove(b, a, await this.checkConflicts(dtoFor(b, a, teachersB))),
     ];
 
     if (conflicts.length > 0 && !force) {
@@ -365,7 +365,7 @@ export class ClassSlotsService {
   }
 
   /** What would be wrong with `slot` at `at`. `blocked` is a class its students
-   *  already attend then; `messages` are teacher, room and lab-group conflicts. */
+   *  already attend then; `messages` are teacher, room, same-day and lab-group conflicts. */
   private async judgePlacement(
     slot: ClassSlot,
     at: Placement,
@@ -402,10 +402,16 @@ export class ClassSlotsService {
     return {
       blocked,
       messages: [
-        ...found.filter((c) => !skip.includes(c.type)).map((c) => c.message),
+        ...this.causedByMove(slot, at, found).filter((c) => !skip.includes(c.type)).map((c) => c.message),
         ...(labClash ? [`The section also has a lab of ${labClash} at that time`] : []),
       ],
     };
+  }
+
+  /** A class that stays on its day did not cause a same-day conflict it already had,
+   *  so that conflict must not block changing its time or room. */
+  private causedByMove(from: { day: string }, to: { day: string }, conflicts: Conflict[]): Conflict[] {
+    return from.day === to.day ? conflicts.filter((c) => c.type !== 'self_duplicate') : conflicts;
   }
 
   /** Writes a placement. Per-class teachers are stored by position in the week, so
@@ -683,7 +689,41 @@ export class ClassSlotsService {
       conflicts.push(...sectionConflicts);
     }
 
+    conflicts.push(...(await this.checkSameDayClasses(dto, course.code)));
+
     return conflicts;
+  }
+
+  /** A course meets a section (or a lab section) at most once a day, whether or not
+   *  the two classes overlap. `siblingSlots`, when given, are the course's other
+   *  classes and replace the saved ones. */
+  private async checkSameDayClasses(dto: CheckConflictsDto, courseCode: string): Promise<Conflict[]> {
+    if (!dto.lab_section_id && !dto.section_id) return [];
+    const others =
+      dto.siblingSlots ??
+      (await this.classSlotRepository.find({
+        where: {
+          semester_id: dto.semester_id,
+          course_id: dto.course_id,
+          day: dto.day,
+          skipped: false,
+          ...(dto.lab_section_id
+            ? { lab_section_id: dto.lab_section_id }
+            : { section_id: dto.section_id, lab_section_id: IsNull() }),
+        },
+      }));
+    return others
+      .filter(
+        (s) =>
+          s.day === dto.day &&
+          s.id !== dto.ignoreSlotId &&
+          !dto.ignoreSlotIds?.includes(s.id) &&
+          this.weeksOverlap(s.week, dto.week || 'EVERY'),
+      )
+      .map((s) => ({
+        type: 'self_duplicate',
+        message: `${courseCode} has another class for this section on the same day, ${s.day} ${s.start.slice(0, 5)}-${s.end.slice(0, 5)}`,
+      }));
   }
 
   private async checkRoomConflicts(dto: CheckConflictsDto): Promise<Conflict[]> {

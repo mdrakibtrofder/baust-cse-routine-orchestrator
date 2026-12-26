@@ -590,7 +590,12 @@ export class RoutineGeneratorService {
           continue;
         }
 
-        const assignedDays: string[] = [];
+        // Days the course already meets this section: locked classes keep theirs.
+        const assignedDays: string[] = lockedSlots
+          .filter(s => target.labSectionId
+            ? s.lab_section_id === target.labSectionId
+            : !s.lab_section_id && s.course_id === target.courseId && s.section_id === target.sectionId)
+          .map(s => s.day);
 
         for (let i = 0; i < unit.slotsNeeded; i++) {
           await this.waitWhilePaused();
