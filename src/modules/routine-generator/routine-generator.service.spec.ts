@@ -65,3 +65,19 @@ describe('RoutineGeneratorService', () => {
     expect(service.getProgress().status).toBe('IDLE');
   });
 });
+
+describe('RoutineGeneratorService on the active semester', () => {
+  it('refuses to generate or clean, and deletes nothing', async () => {
+    const service = Object.create(RoutineGeneratorService.prototype);
+    const deleted = jest.fn();
+    service.classSlotRepository = {
+      manager: { getRepository: () => ({ findOne: async () => ({ id: 'sem', name: 'Winter 2027' }) }) },
+      delete: deleted,
+      createQueryBuilder: deleted,
+    };
+    const clean = { semester_id: 'sem', confirmation: 'I confirm that I want to clean routine' };
+    await expect(service.start('sem')).rejects.toThrow('turned off');
+    await expect(service.clean(clean, 'me')).rejects.toThrow('turned off');
+    expect(deleted).not.toHaveBeenCalled();
+  });
+});

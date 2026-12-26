@@ -27,6 +27,9 @@ const THEORY_AUTO_GENERATION_MAX_PERIOD_NUMBER = 6;
 /** Sentence the user has to type before a routine is cleaned. Keep in sync with
  *  `CLEAN_ROUTINE_CONFIRMATION` in the frontend constants file. */
 const CLEAN_ROUTINE_CONFIRMATION = 'I confirm that I want to clean routine';
+/** While true, the active semester's routine cannot be generated or cleaned. Keep in
+ *  sync with `ACTIVE_ROUTINE_PROTECTED` in the frontend constants file. */
+const ACTIVE_ROUTINE_PROTECTED: boolean = true;
 
 export enum GeneratorStatus {
   IDLE = 'IDLE',
@@ -186,7 +189,10 @@ export class RoutineGeneratorService {
     }
     this.busy = true;
     try {
-      await assertActiveSemester(this.classSlotRepository.manager, semesterId);
+      const active = await assertActiveSemester(this.classSlotRepository.manager, semesterId);
+      if (ACTIVE_ROUTINE_PROTECTED) {
+        throw new ConflictException(`Generating and cleaning are turned off for the active semester (${active.name})`);
+      }
     } catch (err) {
       this.busy = false;
       throw err;
